@@ -69,6 +69,17 @@
             max-height: 300px;
             overflow-y: auto;
         }
+        .progress-bar {
+            height: 8px;
+            background-color: #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            background-color: #3b82f6;
+            transition: width 0.3s ease;
+        }
     </style>
 </head>
 <body class="bg-gray-50 min-h-screen flex items-center justify-center">
@@ -90,10 +101,23 @@
                 
                 <button id="renameButton" class="w-full bg-blue-600 text-white py-3 px-4 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-400 disabled:cursor-not-allowed" disabled>Rename and Download ZIP</button>
                 
+                <div id="progressSection" class="hidden">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-sm font-medium text-gray-700">Processing Progress</span>
+                        <span id="progressPercent" class="text-sm font-medium text-gray-700">0%</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div id="progressBarFill" class="progress-bar-fill" style="width: 0%;"></div>
+                    </div>
+                </div>
+                
                 <div id="status" class="status-card text-sm text-gray-600 hidden"></div>
                 
                 <div id="downloadSection" class="hidden">
-                    <h2 class="text-lg font-semibold text-gray-800 mb-3">Processed Files</h2>
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 class="text-lg font-semibold text-gray-800">Processed Files</h2>
+                        <a href="https://honhan0904.github.io/image-compress/" target="_blank" class="bg-green-600 text-white py-2 px-4 rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">Compress Images</a>
+                    </div>
                     <div class="status-card file-list">
                         <ul id="fileList" class="space-y-2"></ul>
                     </div>
@@ -151,14 +175,20 @@
         async function renameAndZipFiles() {
             const fileList = document.getElementById('fileList');
             const downloadSection = document.getElementById('downloadSection');
+            const progressSection = document.getElementById('progressSection');
+            const progressBarFill = document.getElementById('progressBarFill');
+            const progressPercent = document.getElementById('progressPercent');
             fileList.innerHTML = '';
             downloadSection.classList.add('hidden');
+            progressSection.classList.remove('hidden');
             skippedFiles = [];
 
             const zip = new JSZip();
             let renamedCount = 0;
+            const totalFiles = imageFiles.length;
 
-            for (const file of imageFiles) {
+            for (let i = 0; i < totalFiles; i++) {
+                const file = imageFiles[i];
                 const originalName = file.name.split('.').slice(0, -1).join('.').trim();
                 const extension = file.name.split('.').pop();
                 const newCode = codeMap.get(originalName);
@@ -179,6 +209,11 @@
                 li.textContent = newCode ? `${originalName}.${extension} → ${newFileName}` : `${file.name} (skipped, no mapping found)`;
                 li.className = newCode ? 'text-gray-700' : 'text-red-500';
                 fileList.appendChild(li);
+
+                // Update progress bar
+                const progress = ((i + 1) / totalFiles) * 100;
+                progressBarFill.style.width = `${progress}%`;
+                progressPercent.textContent = `${Math.round(progress)}%`;
             }
 
             const statusMessage = `Renamed ${renamedCount} files. ${
@@ -192,12 +227,14 @@
             zip.generateAsync({ type: 'blob' }).then(blob => {
                 saveAs(blob, 'renamed_images.zip');
                 downloadSection.classList.remove('hidden');
+                progressSection.classList.add('hidden');
                 updateStatus(`Renamed ${renamedCount} files. ${
                     skippedFiles.length > 0 
                         ? `Skipped ${skippedFiles.length} files (no mapping found): ${skippedFiles.join(', ')}`
                         : 'No files were skipped.'
                 } ZIP file downloaded.`);
             }).catch(error => {
+                progressSection.classList.add('hidden');
                 updateStatus(`Error generating ZIP: ${error.message}`);
             });
         }
