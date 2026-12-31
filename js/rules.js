@@ -1,4 +1,5 @@
 // The rename rules. Each takes a name and returns a new one. No DOM.
+import { codeKey } from './mapping.js';
 import { splitName } from './names.js';
 
 /** Default options of every rule type. Also what a saved rule may contain. */
@@ -80,21 +81,20 @@ function expand(pattern, stem, file, position) {
 
 /** What may follow a product code on its second, third… picture: "-2", " (3)", "_04". */
 const TAIL = /[ _.-]*\(\d{1,2}\)$|[ _.-]+\d{1,2}$/;
-const normal = (text) => text.normalize('NFC').trim();
 
 /** Finds the new name for a file in a mapping table. */
 export function lookUp(table, file, stem, rule) {
   const find = (text) => {
-    const key = normal(text);
+    const key = codeKey(text);
     if (table.exact.has(key)) return key;
-    return rule.ignoreCase ? table.folded.get(key.toLowerCase()) : undefined;
+    return (rule.ignoreCase ? table.folded.get(key.toLowerCase()) : undefined) ?? table.asFileName.get(key);
   };
   let key = find(stem) ?? find(file.name);
   let tail = '';
   if (key === undefined && rule.tail) {
-    const match = normal(stem).match(TAIL);
+    const match = codeKey(stem).match(TAIL);
     if (match) {
-      key = find(normal(stem).slice(0, match.index));
+      key = find(codeKey(stem).slice(0, match.index));
       if (key !== undefined) [tail] = match;
     }
   }

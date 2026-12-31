@@ -35,8 +35,11 @@ export function nameProblem(name) {
 export function resolveDuplicates(entries, pattern) {
   const taken = new Map();
   const names = (dir) => taken.get(dir) ?? taken.set(dir, new Set()).get(dir);
+  const same = new Set(); // the same name picked from two folders
   const moving = entries.filter((e) => {
-    if (e.to !== e.from) return true;
+    const path = `${e.dir}\n${e.from}`;
+    if (e.to !== e.from || same.has(path)) return true;
+    same.add(path);
     names(e.dir).add(sameKey(e.to));
     return false;
   });

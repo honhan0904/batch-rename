@@ -54,7 +54,7 @@ export async function readWorkbook(file) {
       const range = utils.decode_range(sheet['!ref']);
       for (let r = range.s.r; r <= range.e.r; r++) {
         const row = [];
-        for (let c = 0; c <= range.e.c; c++) {
+        for (let c = 0; c <= Math.min(range.e.c, MAX_COLUMNS - 1); c++) {
           const cell = sheet[utils.encode_cell({ r, c })];
           let text = '';
           if (cell?.t === 'n' && Number.isInteger(cell.v) && !/^0+\d/.test(cell.w ?? '') && (!cell.z || /^(General|0|@)$/i.test(cell.z))) {
@@ -72,18 +72,25 @@ export async function readWorkbook(file) {
   return { sheets };
 }
 
+/** Codes compare equal despite double or non-breaking spaces, common in Excel. */
+export const codeKey = (text) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
+
+const MAX_COLUMNS = 60;
+
 /** Builds the lookup table for two columns. Later rows win, as in the first version of this site. */
 export function buildTable(rows, from, to) {
   const exact = new Map();
   const folded = new Map();
+  const asFileName = new Map(); // 'AC/01' can only be on disk as 'AC_01' or 'AC-01'
   let repeated = 0;
   for (const row of rows) {
-    const key = (row[from] ?? '').normalize('NFC').trim();
+    const key = codeKey(row[from] ?? '');
     const value = (row[to] ?? '').trim();
     if (!key || !value) continue;
     if (exact.has(key) && exact.get(key) !== value) repeated++;
     exact.set(key, value);
     folded.set(key.toLowerCase(), key);
+    if (/[\\/:*?"<>|]/.test(key)) for (const c of '_-') asFileName.set(key.replace(/[\\/:*?"<>|]/g, c), key);
   }
-  return { exact, folded, repeated };
+  return { exact, folded, asFileName, repeated };
 }

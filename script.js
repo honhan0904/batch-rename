@@ -43,7 +43,15 @@ let busy = false;
 const tables = {}; // mapping rule id → what buildTable() returned
 const sources = {}; // mapping rule id → {name, sheets}
 
-const newRule = (type, options = {}) => ({ id: nextId++, type, on: true, ...DEFAULTS[type], ...options });
+/** Options of the wrong type, from damaged storage, fall back to the default. */
+const newRule = (type, options = {}) => {
+  const base = { on: true, ...DEFAULTS[type] };
+  const good = Object.entries(options ?? {}).filter(([k, v]) => k in base && (typeof v === typeof base[k] || (typeof base[k] === 'number' && typeof v === 'string')));
+  return { id: nextId++, type, ...base, ...Object.fromEntries(good) };
+};
+const savedList = (key) => { const value = store.get(key); return Array.isArray(value) ? value : []; };
+const savedPresets = () => savedList('presets').filter((p) => typeof p?.name === 'string' && Array.isArray(p.list))
+  .map(({ name, list }) => ({ name, list: list.filter((r) => Array.isArray(r) && Object.hasOwn(DEFAULTS, r[0])) }));
 
 // --- Undo for rules and hand edits ------------------------------------------------------
 
@@ -67,6 +75,7 @@ function travel(by) {
   if (!state) return;
   past.at += by;
   past.field = '';
+  store.set('rules', JSON.parse(state).rules);
   const { rules: before, edits } = JSON.parse(state);
   rules = before;
   const names = new Map(edits);
@@ -89,9 +98,12 @@ function changed(field) {
 const isTable = (file) => /\.(xlsx|xls|xlsm|csv)$/i.test(file.name);
 
 function addFiles(found) {
+  if (busy) return;
   // A lone spreadsheet dropped together with, or after, the files is the list itself.
-  const waiting = rules.find((r) => r.type === 'mapping' && r.on && !sources[r.id]);
+  // One dropped by itself later replaces the list, unless spreadsheets are what is being renamed.
   const spreadsheets = found.filter((f) => isTable(f.file));
+  const alone = found.length === 1 && files.length > 0 && !files.some((f) => isTable(f.file));
+  const waiting = rules.find((r) => r.type === 'mapping' && r.on && (alone || !sources[r.id]));
   if (waiting && spreadsheets.length === 1) {
     loadTable(waiting, spreadsheets[0].file);
     found = found.filter((f) => f !== spreadsheets[0]);
@@ -112,6 +124,7 @@ function pushFiles(found) {
 }
 
 async function openFolder(handle) {
+  if (busy) return;
   try {
     const found = await readFolder(handle, true);
     files = [];
@@ -579,7 +592,7 @@ function fillTablePanel(el, rule) {
   if (source.sheets.length > 1) el.append(pick('sheet', 'sheet', source.sheets.map((s) => s.name)));
   const { rows, rounded } = source.sheets[rule.sheet];
   const width = Math.max(2, rows.slice(0, 50).reduce((n, row) => Math.max(n, row.length), 0));
-  const columns = Array.from({ length: Math.min(width, 26) }, (_, i) => `${String.fromCharCode(65 + i)}: ${(rows[0]?.[i] ?? '').slice(0, 30)}`);
+  const columns = Array.from({ length: width }, (_, i) => `${i < 26 ? '' : String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}: ${(rows[0]?.[i] ?? '').slice(0, 30)}`);
   el.append(make('div', 'pair', {}, pick('from', 'colFrom', columns), pick('to', 'colTo', columns)));
   el.append(make('p', 'stats', { id: `stats-${rule.id}` }));
   const { repeated } = tables[rule.id];
@@ -653,9 +666,9 @@ function usePreset(list) {
 
 function renderPresets() {
   const chip = (label, iconName, onclick) => make('button', 'chip', { type: 'button', innerHTML: iconName ? icon(iconName) : '', onclick }, make('span', '', {}, label));
-  const own = (store.get('presets') ?? []).map(({ name, list }) => make('span', 'chip-group', {}, chip(name, '', () => usePreset(list)),
+  const own = savedPresets().map(({ name, list }) => make('span', 'chip-group', {}, chip(name, '', () => usePreset(list)),
     iconButton('close', t('deletePreset', { name }), () => {
-      store.set('presets', store.get('presets').filter((p) => p.name !== name));
+      store.set('presets', savedPresets().filter((p) => p.name !== name));
       renderPresets();
     })));
   $('presets').replaceChildren(
@@ -667,7 +680,7 @@ function renderPresets() {
       const name = $('presetName').value.trim();
       if (!saved || !name) return;
       const list = rules.map(({ id, type, on, ...options }) => [type, { ...options, on }]);
-      store.set('presets', [...(store.get('presets') ?? []).filter((p) => p.name !== name), { name, list }]);
+      store.set('presets', [...savedPresets().filter((p) => p.name !== name), { name, list }]);
       renderPresets();
     }),
   );
@@ -703,12 +716,18 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
+function explain(error) {
+  if (error.code === 'exists' || error.code === 'failed') return t(`e_${error.code}File`, { name: error.file });
+  if (error.name === 'NotReadableError' || error.name === 'NotFoundError') return t('e_unreadable');
+  return error.message;
+}
+
 /** Runs a long task with the progress bar and reports what went wrong. */
 async function run(task) {
   if (busy) return;
   busy = true;
   try { await task(); } catch (error) {
-    if (error.name !== 'AbortError') snackbar(t('failed', { message: error.message }));
+    if (error.name !== 'AbortError') snackbar(t('failed', { message: explain(error) }));
   } finally {
     setProgress(0, 0);
     renderFiles();
@@ -770,13 +789,13 @@ const renameInPlace = async () => {
     if (!(await allowWrite(root))) { snackbar(t('noPermission')); return; }
     const steps = plannedSteps();
     const { done, error } = await renameInFolder(root, steps, (i) => setProgress(i, steps.length));
-    if (done) {
+    if (!error) {
       // Left on, the rules would change the new names once more.
       for (const rule of rules) rule.on = false;
       renderRules();
     }
     await reopen();
-    snackbar(error ? t('renameStopped', { n: done, message: error.message }) : t('renamed', { n }));
+    snackbar(error ? t(done ? 'renameHalf' : 'renameFailed', { n: done, message: explain(error) }) : t('renamed', { n }));
   });
 };
 
@@ -849,10 +868,11 @@ function snackbar(message) {
 // --- Theme, language, start --------------------------------------------------------------------------------------------------------
 
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
-const isDark = () => (store.get('theme') ?? (systemDark.matches ? 'dark' : 'light')) === 'dark';
+const savedTheme = () => [store.get('theme')].find((v) => v === 'dark' || v === 'light');
+const isDark = () => (savedTheme() ?? (systemDark.matches ? 'dark' : 'light')) === 'dark';
 
 function renderTheme() {
-  document.documentElement.style.colorScheme = store.get('theme') ?? '';
+  document.documentElement.style.colorScheme = savedTheme() ?? '';
   $('themeBtn').innerHTML = icon(isDark() ? 'light_mode' : 'dark_mode');
   $('themeBtn').ariaLabel = $('themeBtn').title = t(isDark() ? 'themeLight' : 'themeDark');
 }
@@ -878,7 +898,7 @@ for (const id of ['sort', 'duplicates']) {
   const saved = store.get(id);
   if ([...$(id).options].some((o) => o.value === saved)) $(id).value = saved;
 }
-const savedRules = (store.get('rules') ?? []).filter((r) => DEFAULTS[r.type]);
+const savedRules = savedList('rules').filter((r) => typeof r?.type === 'string' && Object.hasOwn(DEFAULTS, r.type));
 rules = (savedRules.length ? savedRules : [{ type: 'mapping' }]).map(({ id, type, ...options }) => newRule(type, options));
 remember();
 applyLang(store.get('lang') ?? navigator.language.slice(0, 2));
