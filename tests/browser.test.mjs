@@ -34,7 +34,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.close(); });
 
-const newNames = () => page.locator('.row-item .new button').allInnerTexts();
+// Not innerText: rows that content-visibility has not painted yet would read as empty.
+const newNames = () => page.locator('.row-item .new button').allTextContents();
 const add = (...names) => page.setInputFiles('#fileInput', names.map((name) => ({ name, ...text(name) })));
 const preset = (name) => page.locator('#presets .chip', { hasText: name }).click();
 
