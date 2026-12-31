@@ -1,249 +1,133 @@
-<script type="text/javascript">
-        var gk_isXlsx = false;
-        var gk_xlsxFileLookup = {};
-        var gk_fileData = {};
-        function filledCell(cell) {
-          return cell !== '' && cell != null;
-        }
-        function loadFileData(filename) {
-        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
-            try {
-                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
-                var firstSheetName = workbook.SheetNames[0];
-                var worksheet = workbook.Sheets[firstSheetName];
-
-                // Convert sheet to JSON to filter blank rows
-                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
-                // Filter out blank rows (rows where all cells are empty, null, or undefined)
-                var filteredData = jsonData.filter(row => row.some(filledCell));
-
-                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
-                var headerRowIndex = filteredData.findIndex((row, index) =>
-                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
-                );
-                // Fallback
-                if (headerRowIndex === -1 || headerRowIndex > 25) {
-                  headerRowIndex = 0;
-                }
-
-                // Convert filtered JSON back to CSV
-                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
-                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
-                return csv;
-            } catch (e) {
-                console.error(e);
-                return "";
-            }
-        }
-        return gk_fileData[filename] || "";
-        }
-        </script><!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bulk Image Renamer</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-        }
-        .container {
-            max-width: 800px;
-        }
-        .file-input {
-            transition: all 0.3s ease;
-        }
-        .file-input:hover {
-            background-color: #e6f3ff;
-        }
-        .status-card {
-            background-color: #f8fafc;
-            border-radius: 8px;
-            padding: 16px;
-        }
-        .file-list {
-            max-height: 300px;
-            overflow-y: auto;
-        }
-        .progress-bar {
-            height: 8px;
-            background-color: #e5e7eb;
-            border-radius: 4px;
-            overflow: hidden;
-        }
-        .progress-bar-fill {
-            height: 100%;
-            background-color: #3b82f6;
-            transition: width 0.3s ease;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Batch Renamer</title>
+  <meta name="description" content="Rename many files at once, from an Excel list or with rules. Everything runs in your browser; nothing is uploaded.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="vendor/theme.css">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="script.js"></script>
 </head>
-<body class="bg-gray-50 min-h-screen flex items-center justify-center">
-    <div class="container mx-auto p-6">
-        <div class="bg-white shadow-xl rounded-lg p-8">
-            <h1 class="text-3xl font-bold text-gray-800 mb-2 text-center">Bulk Image Renamer</h1>
-            <p class="text-gray-600 text-center mb-8">Upload an Excel file and images to rename files based on product code mappings and download as a ZIP.</p>
-            
-            <div class="space-y-6">
-                <div>
-                    <label for="excelFile" class="block text-sm font-medium text-gray-700 mb-2">Excel File (Product Code Mapping)</label>
-                    <input type="file" id="excelFile" accept=".xlsx, .xls" class="file-input w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200">
-                </div>
-                
-                <div>
-                    <label for="imageFiles" class="block text-sm font-medium text-gray-700 mb-2">Image Files (JPG, PNG, JPEG)</label>
-                    <input type="file" id="imageFiles" accept=".jpg, .jpeg, .png" multiple class="file-input w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200">
-                </div>
-                
-                <button id="renameButton" class="w-full bg-blue-600 text-white py-3 px-4 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-gray-400 disabled:cursor-not-allowed" disabled>Rename and Download ZIP</button>
-                
-                <div id="progressSection" class="hidden">
-                    <div class="flex justify-between items-center mb-2">
-                        <span class="text-sm font-medium text-gray-700">Processing Progress</span>
-                        <span id="progressPercent" class="text-sm font-medium text-gray-700">0%</span>
-                    </div>
-                    <div class="progress-bar">
-                        <div id="progressBarFill" class="progress-bar-fill" style="width: 0%;"></div>
-                    </div>
-                </div>
-                
-                <div id="status" class="status-card text-sm text-gray-600 hidden"></div>
-                
-                <div id="downloadSection" class="hidden">
-                    <div class="flex justify-between items-center mb-3">
-                        <h2 class="text-lg font-semibold text-gray-800">Processed Files</h2>
-                        <a href="https://honhan0904.github.io/image-compress/" target="_blank" class="bg-green-600 text-white py-2 px-4 rounded-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">Compress Images</a>
-                    </div>
-                    <div class="status-card file-list">
-                        <ul id="fileList" class="space-y-2"></ul>
-                    </div>
-                </div>
-            </div>
+<body>
+  <header class="top-bar">
+    <img src="icon.svg" alt="" width="32" height="32">
+    <h1 data-i18n="title">Batch Renamer</h1>
+    <a class="text-button" href="https://honhan0904.github.io/image-compress/" target="_blank" rel="noopener" data-i18n-label="compressImages"><svg class="icon"><use href="vendor/icons.svg#compress"/></svg><span data-i18n="compressImages"></span></a>
+    <button class="text-button" id="langBtn" type="button"></button>
+    <button class="icon-button" id="themeBtn" type="button"></button>
+  </header>
+
+  <main>
+    <section class="workspace">
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="fileInput" multiple>
+        <svg class="icon"><use href="vendor/icons.svg#upload_file"/></svg>
+        <span class="title-large" data-i18n="dropTitle"></span>
+        <span class="body-medium" data-i18n="dropHint"></span>
+        <button class="filled-button" id="openFolder" type="button" hidden><svg class="icon"><use href="vendor/icons.svg#folder_open"/></svg><span data-i18n="openFolder"></span></button>
+      </label>
+
+      <div id="files" hidden>
+        <div class="toolbar">
+          <p class="title-medium" id="summary" aria-live="polite"></p>
+          <button class="text-button" id="clearBtn" type="button"><svg class="icon"><use href="vendor/icons.svg#delete_sweep"/></svg><span data-i18n="clear"></span></button>
         </div>
-    </div>
+        <div class="toolbar" style="padding-top: 0">
+          <div class="chips" id="filters" style="flex: 1 1 100%"></div>
+          <label class="field"><input type="search" id="search" placeholder=" " autocomplete="off"><span data-i18n="search"></span></label>
+          <label class="field">
+            <select id="sort">
+              <option value="added" data-i18n="sortAdded"></option>
+              <option value="name" data-i18n="sortName"></option>
+              <option value="nameDown" data-i18n="sortNameDown"></option>
+              <option value="old" data-i18n="sortOld"></option>
+              <option value="new" data-i18n="sortNew"></option>
+              <option value="size" data-i18n="sortSize"></option>
+            </select>
+            <span data-i18n="sort"></span>
+          </label>
+        </div>
+        <div class="table">
+          <div class="table-head">
+            <input type="checkbox" id="selectAll" data-i18n-label="selectAll">
+            <span data-i18n="oldName"></span><span class="h-new" data-i18n="newName"></span>
+          </div>
+          <div id="list"></div>
+        </div>
+      </div>
+    </section>
 
-    <script>
-        let codeMap = new Map();
-        let imageFiles = [];
-        let skippedFiles = [];
+    <section class="panel" aria-labelledby="rulesTitle">
+      <div class="panel-head">
+        <h2 class="title-large" id="rulesTitle" data-i18n="rules"></h2>
+        <button class="icon-button" id="undoBtn" type="button" data-i18n-label="undo"><svg class="icon"><use href="vendor/icons.svg#undo"/></svg></button>
+        <button class="icon-button" id="redoBtn" type="button" data-i18n-label="redo"><svg class="icon"><use href="vendor/icons.svg#redo"/></svg></button>
+      </div>
+      <h3 class="group" data-i18n="presets"></h3>
+      <div class="chips" id="presets"></div>
+      <h3 class="group" data-i18n="rulesHint"></h3>
+      <ol class="rules" id="rules"></ol>
+      <button class="tonal-button" id="addRule" type="button" popovertarget="ruleMenu"><svg class="icon"><use href="vendor/icons.svg#add"/></svg><span data-i18n="addRule"></span></button>
+      <label class="field">
+        <select id="duplicates">
+          <option value=" (#)" data-i18n="dupParens"></option>
+          <option value="_#" data-i18n="dupUnderscore"></option>
+          <option value="-#" data-i18n="dupDash"></option>
+          <option value="" data-i18n="dupStop"></option>
+        </select>
+        <span data-i18n="duplicates"></span>
+      </label>
+    </section>
+  </main>
 
-        document.getElementById('excelFile').addEventListener('change', handleExcelUpload);
-        document.getElementById('imageFiles').addEventListener('change', handleImageUpload);
-        document.getElementById('renameButton').addEventListener('click', renameAndZipFiles);
+  <div class="action-bar" id="actionBar" hidden>
+    <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+    <button class="filled-button" id="mainBtn" type="button"><svg class="icon"><use/></svg><span></span></button>
+    <button class="icon-button" id="moreBtn" type="button" popovertarget="moreMenu" data-i18n-label="moreActions"><svg class="icon"><use href="vendor/icons.svg#more_vert"/></svg></button>
+  </div>
 
-        function handleExcelUpload(event) {
-            const file = event.target.files[0];
-            if (!file) return;
+  <div class="menu" id="ruleMenu" popover></div>
+  <div class="menu" id="moreMenu" popover></div>
 
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, { type: 'array' });
-                const sheet = workbook.Sheets[workbook.SheetNames[0]];
-                const json = XLSX.utils.sheet_to_json(sheet, { header: ['MÃ SP', 'MÃ CH'], skipHeader: true });
+  <dialog class="prompt" id="presetDialog" aria-labelledby="presetTitle">
+    <form method="dialog">
+      <h2 class="title-large" id="presetTitle" data-i18n="savePreset"></h2>
+      <label class="field"><input type="text" id="presetName" maxlength="30" required placeholder=" " autocomplete="off"><span data-i18n="presetName"></span></label>
+      <div class="row end">
+        <button class="text-button" type="submit" value="" formnovalidate data-i18n="cancel"></button>
+        <button class="filled-button" type="submit" value="ok" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
 
-                codeMap.clear();
-                json.forEach(row => {
-                    if (row['MÃ SP'] && row['MÃ CH']) {
-                        codeMap.set(row['MÃ SP'].trim(), row['MÃ CH'].trim());
-                    }
-                });
+  <dialog class="prompt wide" id="pasteDialog" aria-labelledby="pasteTitle">
+    <form method="dialog">
+      <h2 class="title-large" id="pasteTitle" data-i18n="pasteTitle"></h2>
+      <p class="body-medium" data-i18n="pasteHint"></p>
+      <label class="field"><textarea id="pasteText" spellcheck="false"></textarea></label>
+      <div class="row end">
+        <button class="text-button" type="submit" value="" data-i18n="cancel"></button>
+        <button class="filled-button" type="submit" value="ok" data-i18n="use"></button>
+      </div>
+    </form>
+  </dialog>
 
-                updateStatus(`Loaded ${codeMap.size} mappings from Excel file.`);
-                checkIfReady();
-            };
-            reader.readAsArrayBuffer(file);
-        }
+  <dialog class="prompt" id="confirmDialog" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 class="title-large" id="confirmTitle"></h2>
+      <p class="body-medium" id="confirmText"></p>
+      <div class="row end">
+        <button class="text-button" type="submit" value="" data-i18n="cancel"></button>
+        <button class="filled-button" type="submit" value="ok" id="confirmOk"></button>
+      </div>
+    </form>
+  </dialog>
 
-        function handleImageUpload(event) {
-            imageFiles = Array.from(event.target.files).filter(file => 
-                ['image/jpeg', 'image/png'].includes(file.type)
-            );
-            updateStatus(`Selected ${imageFiles.length} image files.`);
-            checkIfReady();
-        }
-
-        function checkIfReady() {
-            const renameButton = document.getElementById('renameButton');
-            renameButton.disabled = !(codeMap.size > 0 && imageFiles.length > 0);
-        }
-
-        async function renameAndZipFiles() {
-            const fileList = document.getElementById('fileList');
-            const downloadSection = document.getElementById('downloadSection');
-            const progressSection = document.getElementById('progressSection');
-            const progressBarFill = document.getElementById('progressBarFill');
-            const progressPercent = document.getElementById('progressPercent');
-            fileList.innerHTML = '';
-            downloadSection.classList.add('hidden');
-            progressSection.classList.remove('hidden');
-            skippedFiles = [];
-
-            const zip = new JSZip();
-            let renamedCount = 0;
-            const totalFiles = imageFiles.length;
-
-            for (let i = 0; i < totalFiles; i++) {
-                const file = imageFiles[i];
-                const originalName = file.name.split('.').slice(0, -1).join('.').trim();
-                const extension = file.name.split('.').pop();
-                const newCode = codeMap.get(originalName);
-
-                const newFileName = newCode ? `${newCode}.${extension}` : file.name;
-                if (newCode) {
-                    renamedCount++;
-                } else {
-                    skippedFiles.push(file.name);
-                }
-
-                // Read file as ArrayBuffer to preserve quality
-                const arrayBuffer = await file.arrayBuffer();
-                zip.file(newFileName, arrayBuffer);
-
-                // Update file list
-                const li = document.createElement('li');
-                li.textContent = newCode ? `${originalName}.${extension} → ${newFileName}` : `${file.name} (skipped, no mapping found)`;
-                li.className = newCode ? 'text-gray-700' : 'text-red-500';
-                fileList.appendChild(li);
-
-                // Update progress bar
-                const progress = ((i + 1) / totalFiles) * 100;
-                progressBarFill.style.width = `${progress}%`;
-                progressPercent.textContent = `${Math.round(progress)}%`;
-            }
-
-            const statusMessage = `Renamed ${renamedCount} files. ${
-                skippedFiles.length > 0 
-                    ? `Skipped ${skippedFiles.length} files (no mapping found): ${skippedFiles.join(', ')}`
-                    : 'No files were skipped.'
-            } Generating ZIP...`;
-            updateStatus(statusMessage);
-
-            // Generate ZIP and trigger download
-            zip.generateAsync({ type: 'blob' }).then(blob => {
-                saveAs(blob, 'renamed_images.zip');
-                downloadSection.classList.remove('hidden');
-                progressSection.classList.add('hidden');
-                updateStatus(`Renamed ${renamedCount} files. ${
-                    skippedFiles.length > 0 
-                        ? `Skipped ${skippedFiles.length} files (no mapping found): ${skippedFiles.join(', ')}`
-                        : 'No files were skipped.'
-                } ZIP file downloaded.`);
-            }).catch(error => {
-                progressSection.classList.add('hidden');
-                updateStatus(`Error generating ZIP: ${error.message}`);
-            });
-        }
-
-        function updateStatus(message) {
-            const statusDiv = document.getElementById('status');
-            statusDiv.textContent = message;
-            statusDiv.classList.remove('hidden');
-        }
-    </script>
+  <div class="snackbar" id="snackbar" role="status"></div>
+  <footer class="page-footer body-medium"><span data-i18n="privacy"></span><br>© 2025 Hồ Nhân. All rights reserved.</footer>
 </body>
 </html>

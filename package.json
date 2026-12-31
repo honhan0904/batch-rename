@@ -1,0 +1,20 @@
+{
+  "name": "batch-rename-tools",
+  "private": true,
+  "type": "module",
+  "description": "Tools and tests. The site itself is static and has no build step.",
+  "scripts": {
+    "vendor": "node tools/build-vendor.mjs",
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@e965/xlsx": "0.20.3",
+    "@fontsource-variable/roboto": "6.0.1",
+    "@material-symbols/svg-400": "0.40.0",
+    "@material/material-color-utilities": "0.3.0",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "playwright": "1.66.1"
+  }
+}

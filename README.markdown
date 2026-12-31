@@ -1,90 +1,63 @@
-# Bulk Image Renamer
+# Batch Renamer
 
-A web-based application to rename multiple image files (JPG, PNG, JPEG) based on a mapping provided in an Excel file and download them as a ZIP file. The application preserves original image quality and provides detailed feedback for files that could not be renamed due to missing mappings.
+Rename many files at once, from an Excel list or with rules. Everything runs in the browser: no server, no upload, no build step. Material 3 interface in English and Vietnamese, light and dark.
+
+**[Open the app](https://honhan0904.github.io/batch-rename/)**
+
+## Rename from an Excel list
+
+1. Drop the images (or any files) on the page.
+2. Drop the Excel file too. It needs one column with the current name, without extension, and one with the new name. Columns called `MÃ SP` and `MÃ CH` are found by themselves; otherwise choose the columns.
+3. Check the new names, then download the ZIP or rename in place.
+
+| MÃ SP | MÃ CH |
+|---|---|
+| MFC - MS LUX521 MTQ | 30300352200102551095 |
+| ACT01 521 MTQ | 30300902205002568095 |
+
+Codes longer than 15 digits must be stored as **Text** in Excel. As numbers, Excel rounds them; the page warns about this.
+
+The page also shows files that are not in the list and codes that have no file yet. "Also match extra pictures" lets `CODE-2.jpg` and `CODE (3).jpg` use the row for `CODE`.
 
 ## Features
 
-- **Excel File Parsing**: Upload an Excel file (`.xlsx` or `.xls`) with two columns: `MÃ SP` (product code) and `MÃ CH` (standardized code).
-- **Bulk Image Upload**: Upload multiple image files (JPG, PNG, JPEG) to be renamed.
-- **Image Renaming**: Renames image files by mapping their filenames (without extensions) to `MÃ SP` and replacing them with the corresponding `MÃ CH` while keeping the original extension.
-- **Quality Preservation**: Ensures no loss of image quality by processing files as raw `ArrayBuffer` data.
-- **ZIP Download**: Bundles all images (renamed and skipped) into a single ZIP file (`renamed_images.zip`) for download.
-- **Detailed Feedback**: Lists all processed files, highlighting renamed files and specifying skipped files (with their names) if no mapping is found.
-- **User-Friendly Interface**: Modern, responsive design with Tailwind CSS, featuring clear status messages, a scrollable file list, and accessible controls.
+- **Rules** that can be combined, reordered and switched off: Excel or CSV list, find and replace (with regular expressions), insert, remove, upper and lower case, numbering, name patterns, clean-up (including Vietnamese accents), rearrange, number padding, list of names, extension, length limit.
+- **Patterns** with file date, capture date, camera, pixel size, folder and music tags: `{taken}_{n:3}`.
+- **Live preview** with the changed part highlighted, filters, search, sorting, and editing by hand. Undo and redo.
+- **Safety**: duplicate names are numbered or reported; names that Windows does not allow are caught. Nothing is overwritten.
+- **Rename in place** (Chrome and Edge): open a folder and rename the real files, including swaps such as A to B and B to A. Can be undone, even after closing the page.
+- **Other results**: ZIP, copies in another folder, CSV report, PowerShell and Bash scripts.
+- **Presets**, built in and your own. **Offline** after the first visit.
 
-## Prerequisites
+If the browser cannot rename a file directly, the page copies it, checks the copy and deletes the original. The file date then changes.
 
-- A modern web browser (e.g., Chrome, Firefox, Edge).
-- No server-side setup is required as the application runs entirely in the browser.
+## Run locally
 
-## Usage
-
-1. **Prepare Your Excel File**:
-   - Create an Excel file (`.xlsx` or `.xls`) with two columns:
-     - `MÃ SP`: Product code (e.g., `MFC - MS LUX521 MTQ`).
-     - `MÃ CH`: Standardized code (e.g., `30300352200102551095`).
-   - Ensure the first row contains the headers `MÃ SP` and `MÃ CH`, followed by rows of data.
-
-2. **Open the Application**:
-   - Host the `index.html` file on a web server or open it directly in a browser (e.g., by double-clicking the file or using a local server like `http-server` or `live-server`).
-
-3. **Upload Files**:
-   - Click the "Excel File" input to upload your Excel file.
-   - Click the "Image Files" input to upload one or more image files (JPG, PNG, JPEG).
-
-4. **Rename and Download**:
-   - Click the "Rename and Download ZIP" button (enabled only when both an Excel file and at least one image file are uploaded).
-   - The application will:
-     - Rename images based on the Excel mapping.
-     - List all processed files, showing renamed files and highlighting skipped files (with their names) in red.
-     - Generate and download a ZIP file (`renamed_images.zip`) containing all images.
-
-5. **Review Output**:
-   - Check the status message for a summary, including the number of renamed files and a list of any skipped files (e.g., `Skipped 2 files (no mapping found): image1.jpg, image2.png`).
-   - Extract the ZIP file to verify the renamed images.
-
-## Dependencies
-
-The application uses the following JavaScript libraries, loaded via CDN:
-- [xlsx](https://cdnjs.com/libraries/xlsx) (v0.18.5): For parsing Excel files.
-- [JSZip](https://cdnjs.com/libraries/jszip) (v3.10.1): For creating ZIP files.
-- [FileSaver.js](https://cdnjs.com/libraries/FileSaver.js) (v2.0.5): For triggering file downloads.
-- [Tailwind CSS](https://tailwindcss.com): For styling the user interface.
-
-## File Structure
-
-- `index.html`: The main application file containing HTML, JavaScript, and styles.
-
-## Notes
-
-- **Image Quality**: Images are processed as raw `ArrayBuffer` data to preserve their original quality without compression or re-encoding.
-- **Skipped Files**: If an image's filename (without extension) does not match any `MÃ SP` in the Excel file, it is included in the ZIP with its original name and listed as skipped in the UI and status message.
-- **Performance**: The application handles large numbers of files efficiently, but performance may depend on the browser and system resources.
-- **Browser Compatibility**: Tested on modern browsers (Chrome, Firefox, Edge). Ensure JavaScript is enabled.
-
-## Example Excel File Format
-
-```csv
-MÃ SP,MÃ CH
-MFC - MS LUX521 MTQ,30300352200102551095
-MFC - MS LUX522 MTQ,30300352300102552095
-ACT01 521 MTQ,30300902205002568095
-...
+```bash
+git clone https://github.com/honhan0904/batch-rename.git
+cd batch-rename
+python3 -m http.server 8000
 ```
 
-## Limitations
+Open `http://localhost:8000`. Opening `index.html` straight from disk does not work, because browsers block modules on `file://`.
 
-- The application assumes the Excel file has a single sheet with `MÃ SP` and `MÃ CH` columns in the first row.
-- Filenames are case-sensitive when matching `MÃ SP`. Ensure consistency between image filenames and Excel data.
-- Large files or a high number of images may slow down processing, depending on browser performance.
+## Project structure
 
-## Troubleshooting
-
-- **Button Disabled**: Ensure both an Excel file and at least one image file are uploaded.
-- **No Files Renamed**: Verify that image filenames (without extensions) match the `MÃ SP` column in the Excel file.
-- **ZIP File Not Downloading**: Check browser permissions for downloads and ensure JavaScript is enabled.
-- **Excel File Not Parsing**: Confirm the Excel file is in `.xlsx` or `.xls` format and follows the expected structure.
+```
+index.html, styles.css   Page and Material 3 components
+script.js                UI: file list, rule forms, results
+js/rules.js              The rename rules
+js/names.js              Checks, duplicates, safe order, scripts
+js/mapping.js            Excel, CSV and pasted lists
+js/metadata.js           Capture date, camera, music tags, real file type
+js/disk.js               Renaming in a real folder, and undo
+js/i18n.js               English and Vietnamese strings
+sw.js                    Offline cache
+vendor/                  Libraries, font, icons, colors (see vendor/THIRD_PARTY.md)
+tests/                   npm test; also runs on GitHub Actions
+tools/build-vendor.mjs   Rebuilds vendor/; only needed to update a library
+```
 
 ## License
 
-This project is provided as-is for personal or commercial use. The included libraries (`xlsx`, `JSZip`, `FileSaver.js`, `Tailwind CSS`) are subject to their respective licenses.
+MIT, see [LICENSE](LICENSE). Libraries in `vendor/` keep their own licenses.
